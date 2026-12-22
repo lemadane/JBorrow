@@ -160,6 +160,7 @@ final class BorrowChecker extends TreePathScanner<Void, Void> {
             return take(call.getArguments().getFirst(), location);
         }
         if (expression instanceof NewClassTree creation && creation.getClassBody() == null) {
+            scan(creation.getIdentifier(), null);
             Element constructor = symbol(creation);
             if (!(constructor instanceof ExecutableElement method) || !verifiedEffect(method))
                 error(location, "JB007", "Constructor confinement cannot be verified. Use a source-visible non-escaping constructor.");
@@ -194,6 +195,9 @@ final class BorrowChecker extends TreePathScanner<Void, Void> {
         Element element = symbol(tree);
         if (element instanceof ExecutableElement method) {
             validateOverride(method, tree);
+            scan(tree.getReturnType(), null);
+            if (tree.getReceiverParameter() != null) scan(tree.getReceiverParameter().getType(), null);
+            tree.getTypeParameters().forEach(t -> scan(t, null));
             if (annotated(method, "ReadOnly") && annotated(method, "Mutating"))
                 error(tree, "JB009", "A method cannot be both @ReadOnly and @Mutating.");
             for (String contract : List.of("Owned", "Borrowed", "MutableBorrow", "Scoped"))
@@ -207,7 +211,14 @@ final class BorrowChecker extends TreePathScanner<Void, Void> {
             for (VariableTree parameter : tree.getParameters()) {
                 Element p = symbol(parameter);
                 Kind kind = kind(p);
+                long contracts = List.of("Owned", "Borrowed", "MutableBorrow", "Consumes", "Scoped", "Shared")
+                    .stream().filter(a -> annotated(p, a)).count();
+                if (contracts > 1) error(parameter, "JB009", "Conflicting parameter ownership contracts.");
+                if (kind != null && tree.getBody() == null && method.getModifiers().contains(Modifier.NATIVE))
+                    error(parameter, "JB007", "Native ownership contracts cannot be verified.");
+                if (kind == null && !annotated(p, "Shared")) scan(parameter.getType(), null);
                 if (kind != null) {
+                    if (kind == Kind.SCOPED) error(parameter, "JB010", "Static scoped parameter lifetimes are unsupported.");
                     supportedType(p, parameter);
                     references.put(p, new Reference(p, kind, OwnershipState.OWNED));
                 }
@@ -237,7 +248,8 @@ final class BorrowChecker extends TreePathScanner<Void, Void> {
             for (ExecutableElement base : ElementFilter.methodsIn(elements.getAllMembers(parent))) {
                 if (!elements.overrides(method, base, cls)) continue;
                 boolean same = annotated(method, "ReadOnly") == annotated(base, "ReadOnly")
-                    && annotated(method, "Mutating") == annotated(base, "Mutating");
+                    && annotated(method, "Mutating") == annotated(base, "Mutating")
+                    && annotated(method, "NoEscape") == annotated(base, "NoEscape");
                 for (int i = 0; i < method.getParameters().size(); i++)
                     same &= kind(method.getParameters().get(i)) == kind(base.getParameters().get(i));
                 if (!same) error(location, "JB009", "Override changes an ownership/effect contract. Preserve the inherited contract exactly.");
@@ -248,6 +260,7 @@ final class BorrowChecker extends TreePathScanner<Void, Void> {
     @Override public Void visitVariable(VariableTree tree, Void unused) {
         Element variable = symbol(tree);
         Kind kind = kind(variable);
+        if (kind == null && !annotated(variable, "Shared")) scan(tree.getType(), null);
         long contracts = List.of("Owned", "Borrowed", "MutableBorrow", "Consumes", "Scoped", "Shared")
             .stream().filter(a -> annotated(variable, a)).count();
         if (contracts > 1) error(tree, "JB009", "Conflicting reference annotations. Select one ownership contract.");
@@ -284,6 +297,14 @@ final class BorrowChecker extends TreePathScanner<Void, Void> {
         return null;
     }
 
+    @Override public Void visitAnnotation(AnnotationTree tree, Void unused) {
+        Element annotation = symbol(tree.getAnnotationType());
+        if (annotation != null && Set.of("Owned", "Borrowed", "MutableBorrow", "Scoped", "Shared")
+            .stream().anyMatch(name -> annotation.toString().equals(ANNOTATIONS + name)))
+            error(tree, "JB010", "Ownership annotations in this type position are unsupported. Annotate a local binding or method parameter.");
+        return null;
+    }
+
     @Override public Void visitIdentifier(IdentifierTree tree, Void unused) {
         Element variable = symbol(tree);
         if (references.containsKey(variable)) {
@@ -317,6 +338,8 @@ final class BorrowChecker extends TreePathScanner<Void, Void> {
         Element variable = binding(tree.getVariable());
         Reference previous = references.get(variable);
         if (previous != null) {
+            if (!(getCurrentPath().getParentPath().getLeaf() instanceof ExpressionStatementTree))
+                error(tree, "JB004", "An owned assignment cannot be used as a reference-valued expression. Reassign in a separate statement.");
             if (previous.kind != Kind.OWNER) error(tree, "JB010", "Borrow bindings cannot be reassigned. Create a new lexical borrow.");
             if (previous.state == OwnershipState.OWNED) access(variable, tree, true);
             Reference next = ownedValue(tree.getExpression(), tree);
@@ -360,6 +383,18 @@ final class BorrowChecker extends TreePathScanner<Void, Void> {
             && method.getSimpleName().contentEquals("own"))
             error(tree, "JB010", "Resource cleanup is implemented, but static scoped-resource escape verification is unsupported. Keep cleanup in an explicitly unverified adapter.");
         List<Element> temporaryBorrows = new ArrayList<>();
+        if (tree.getMethodSelect() instanceof MemberSelectTree select) {
+            Reference receiver = reference(select.getExpression());
+            if (receiver != null) {
+                if (references.containsKey(method))
+                    error(tree, "JB010", "Nested invocation of the same tracked receiver method is unsupported. Compute scalar arguments first.");
+                else {
+                    Kind reservation = annotated(method, "ReadOnly") ? Kind.READER : Kind.WRITER;
+                    references.put(method, new Reference(receiver.root, reservation, OwnershipState.OWNED));
+                    temporaryBorrows.add(method);
+                }
+            }
+        }
         Map<Object, Kind> arguments = new HashMap<>();
         for (int i = 0; i < tree.getArguments().size(); i++) {
             ExpressionTree argument = tree.getArguments().get(i);
@@ -398,13 +433,15 @@ final class BorrowChecker extends TreePathScanner<Void, Void> {
     }
 
     private boolean callContractVerified(ExecutableElement method) {
-        if (trees.getPath(method) == null) return false;
+        TreePath path = trees.getPath(method);
+        if (path == null || !(path.getLeaf() instanceof MethodTree declaration) || declaration.getBody() == null) return false;
         return method.getModifiers().contains(Modifier.STATIC) || method.getModifiers().contains(Modifier.FINAL)
             || method.getModifiers().contains(Modifier.PRIVATE)
             || method.getEnclosingElement().getModifiers().contains(Modifier.FINAL);
     }
 
     @Override public Void visitNewClass(NewClassTree tree, Void unused) {
+        scan(tree.getIdentifier(), null);
         scan(tree.getEnclosingExpression(), null);
         tree.getArguments().forEach(a -> scan(a, null));
         if (tree.getClassBody() != null) {
@@ -544,7 +581,10 @@ final class BorrowChecker extends TreePathScanner<Void, Void> {
         unsupportedFlow(tree); var before = copy(); boolean live = reachable;
         super.visitTry(tree, p); references = before; reachable = live; return null;
     }
-    @Override public Void visitLabeledStatement(LabeledStatementTree tree, Void p) { unsupportedFlow(tree); return super.visitLabeledStatement(tree, p); }
+    @Override public Void visitLabeledStatement(LabeledStatementTree tree, Void p) {
+        unsupportedFlow(tree); var before = copy(); boolean live = reachable;
+        super.visitLabeledStatement(tree, p); references = before; reachable = live; return null;
+    }
     @Override public Void visitBreak(BreakTree tree, Void p) {
         if (!references.isEmpty()) error(tree, "JB010", "Break with live tracked bindings is unsupported. Extract a verified method.");
         return null;

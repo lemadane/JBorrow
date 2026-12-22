@@ -1,0 +1,51 @@
+# Benchmark methodology and measured results
+
+These are actual local JMH 1.37 results from 2026-12-22, using Amazon Corretto 25.0.2, Gradle 9.2.1, Linux x86-64, and **Intel(R) Core(TM) i7-10710U CPU @ 1.10GHz**. The environment is a shared development host, without CPU pinning, frequency control, or host isolation. Source is compiled for Java 21. This is a reproducible small-workload measurement, not an enterprise performance claim.
+
+Each recorded run used **two JVM forks**, **two 500 ms warmup iterations**, and **three 500 ms measurement iterations per fork**, one benchmark thread, and `-prof gc`. Latency and throughput were measured separately. The runtime-buffer row uses a final remeasurement with the same settings after adding reader-counter overflow protection; the original aggregate measurements are retained. Errors below are JMH's reported 99.9% confidence errors; raw files retain fork/iteration samples and profiler details. Short warmups and broad errors limit conclusions. No tests or consumer builds ran concurrently with measured iterations during this run.
+
+## Four-byte payload and cleanup workloads
+
+Payload workloads construct private data representing four equal bytes and return their sum. Conventional sharing passes a fresh scalar object to a reader; defensive copying makes another scalar object first; compile-time verification constructs an owned object and reads it through an annotated lexical borrow. The benchmark source itself compiles with `-Xplugin:JBorrow`. Runtime verification uses restricted byte-buffer storage, writes the same four byte values under an exclusive handle, then reads their sum under a shared handle. Different storage representation and setup costs mean this is an end-to-end API comparison, not an isolated measurement of borrow-counter overhead.
+
+The JVM can scalar-replace objects and remove copies. The first three workloads measured approximately zero bytes allocated per operation: **this workload demonstrates no allocation-saving advantage for JBorrow**. Sub-nanosecond means mainly reflect optimized arithmetic; small ranking differences are not meaningful.
+
+The resource pair constructs two resources, closes them, and returns the sum of close counts. One uses ordinary try-with-resources; the other registers both in ResourceScope. Both return 2 and close in reverse order. ResourceScope is compiled in an explicitly unverified adapter because static scoped lifetime verification is unsupported. A separate `BorrowBenchmark.tryWithResources` measures only a minimal empty-resource baseline returning 0; it is not compared to that resource pair below, but its raw measurement is retained.
+
+| Benchmark | Mean latency ± error (ns/op) | Throughput (ops/µs) | Allocation (B/op) |
+|---|---:|---:|---:|
+| BorrowBenchmark.compileTimeVerified | 0.609 ± 0.052 | 1687.962 | 0.000 |
+| BorrowBenchmark.conventionalSharing | 0.615 ± 0.054 | 1679.297 | 0.000 |
+| BorrowBenchmark.defensiveCopy | 0.610 ± 0.032 | 1683.424 | 0.000 |
+| BorrowBenchmark.runtimeVerified | 2.966 ± 0.158 | 338.975 | 24.000 |
+| ResourceBenchmark.conventional | 0.390 ± 0.009 | 2543.622 | 0.000 |
+| ResourceBenchmark.scoped | 122.085 ± 9.498 | 5.879 | 416.002 |
+
+The restricted runtime API and scope registry have measurable costs here. No claim is made that they outperform conventional Java. Allocation rate, normalized allocation, collection count and GC time are available in the raw profiler output. Near-zero values include measurement noise. No live-heap footprint, peak RSS, dedicated CPU-time profiler, tail-latency distribution, production application benchmark, or cross-language Rust comparison was measured.
+
+## Compiler benchmark
+
+The same annotated source is compiled through `JavaCompiler` with and without the plugin. Each operation creates/closes a standard file manager and writes class files to a temporary directory. The run includes parsing, attribution, code generation and local file I/O; it does not isolate only AST traversal.
+
+| Verification | Mean ± error (ms/compile) | Allocation (bytes/compile) |
+|---|---:|---:|
+| false | 28.628 ± 19.194 | 11723500 |
+| true | 33.012 ± 7.745 | 11830313 |
+
+The measured confidence intervals overlap substantially. This run does not establish a statistically reliable compilation-overhead percentage. Larger multi-file source sets, longer warmup/measurement, and an isolated host are needed before drawing general conclusions.
+
+## Reproduce
+
+From the repository root (JDK 21+; use the recorded JDK for comparable numbers):
+
+```sh
+./gradlew :jborrow-benchmarks:jmh -PjmhArgs='BorrowBenchmark|ResourceBenchmark -bm avgt -wi 2 -i 3 -w 500ms -r 500ms -f 2 -prof gc -rf json -rff ../docs/benchmark-runtime.json'
+./gradlew :jborrow-benchmarks:jmh -PjmhArgs='BorrowBenchmark|ResourceBenchmark -bm thrpt -wi 2 -i 3 -w 500ms -r 500ms -f 2 -prof gc -rf json -rff ../docs/benchmark-throughput.json'
+./gradlew :jborrow-benchmarks:jmh -PjmhArgs='CompilerBenchmark -wi 2 -i 3 -w 500ms -r 500ms -f 2 -prof gc -rf json -rff ../docs/benchmark-compilation.json'
+./gradlew :jborrow-benchmarks:jmh -PjmhArgs='BorrowBenchmark.runtimeVerified -bm avgt,thrpt -wi 2 -i 3 -w 500ms -r 500ms -f 2 -prof gc -rf json -rff ../docs/benchmark-buffer-final.json'
+python3 scripts/summarize-benchmarks.py
+```
+
+For a longer run use the task defaults: three 1 s warmups, five 1 s measurements and two forks, or increase these further. Keep comparisons on the same JDK/host and disclose environmental changes. Do not interpret diagnostic success as an optimization transformation.
+
+Raw evidence: [latency/GC](benchmark-runtime.json), [throughput/GC](benchmark-throughput.json), [compilation/GC](benchmark-compilation.json), [final buffer measurement](benchmark-buffer-final.json), [environment](benchmark-environment.json). Methodology follows the [OpenJDK JMH project](https://github.com/openjdk/jmh); use JMH's profilers and samples when extending workloads.

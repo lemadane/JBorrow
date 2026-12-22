@@ -50,8 +50,9 @@ subprojects {
         }
     }
     signing {
-        required { gradle.taskGraph.allTasks.any { it.name.contains('ReleaseRepository') } }
+        required = { gradle.taskGraph.allTasks.any { it.name.contains('ReleaseRepository') } }
         def key = System.getenv('JBORROW_SIGNING_KEY')
-        if (key) { useInMemoryPgpKeys(key, System.getenv('JBORROW_SIGNING_PASSWORD')); sign publishing.publications }
+        if (key) { useInMemoryPgpKeys(key, System.getenv('JBORROW_SIGNING_PASSWORD')) }
+        sign publishing.publications
     }
 }

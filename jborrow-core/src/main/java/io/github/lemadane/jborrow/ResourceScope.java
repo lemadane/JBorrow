@@ -38,7 +38,12 @@ public final class ResourceScope implements AutoCloseable {
             }
         }
         registered.clear();
-        if (failure instanceof Error error) throw error;
-        if (failure instanceof Exception exception) throw exception;
+        if (failure != null) ResourceScope.<Exception>rethrow(failure);
+    }
+
+    // Retain even a non-Exception Throwable thrown by third-party bytecode without wrapping it.
+    @SuppressWarnings("unchecked")
+    private static <E extends Throwable> void rethrow(Throwable failure) throws E {
+        throw (E) failure;
     }
 }

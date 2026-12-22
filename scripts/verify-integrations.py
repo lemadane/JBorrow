@@ -34,22 +34,30 @@ with tempfile.TemporaryDirectory(prefix='jborrow-integration-') as directory:
     (gradle/'build.gradle').write_text(f'''plugins {{ id 'io.github.lemadane.jborrow' version '{VERSION}' }}
 repositories {{ maven {{ url = uri('{REPO.as_uri()}') }}; mavenCentral() }}
 java {{ sourceCompatibility = JavaVersion.VERSION_21; targetCompatibility = JavaVersion.VERSION_21 }}
-jborrow {{ enabled = true; mode = 'STRICT'; runtimeChecks = true; report = true }}
+jborrow {{ enabled = true; mode = 'STRICT'; runtimeChecks = false; report = true }}
 ''')
     source=gradle/'src/main/java/Main.java'; source.parent.mkdir(parents=True); source.write_text(GOOD)
-    run([ROOT/'gradlew', '--no-daemon', 'compileJava'], gradle)
+    test_source=gradle/'src/test/java/MainTest.java'; test_source.parent.mkdir(parents=True)
+    test_source.write_text(GOOD.replace('class Main ', 'class MainTest '))
+    run([ROOT/'gradlew', '--refresh-dependencies', 'compileJava', 'compileTestJava'], gradle)
     report=gradle/'build/reports/jborrow/compileJava.json'
     assert json.loads(report.read_text())['diagnostics'] == []
     source.write_text(BAD)
-    run([ROOT/'gradlew', '--no-daemon', 'compileJava'], gradle, False, 'JB004')
+    run([ROOT/'gradlew', 'compileJava'], gradle, False, 'JB004')
     assert any(d['code']=='JB004' for d in json.loads(report.read_text())['diagnostics'])
-    print('PASS: Gradle consumer accepts valid code, rejects aliases, writes JSON', flush=True)
+    source.write_text(GOOD)
+    test_source.write_text(BAD.replace('class Main ', 'class MainTest '))
+    run([ROOT/'gradlew', 'compileTestJava'], gradle, False, 'JB004')
+    build_file=gradle/'build.gradle'
+    build_file.write_text(build_file.read_text().replace('enabled = true','enabled = false'))
+    run([ROOT/'gradlew', 'clean', 'compileTestJava'], gradle)
+    print('PASS: Gradle main/test verification, JSON, and explicit disable behavior', flush=True)
 
     maven=work/'maven'; maven.mkdir()
     pom=(ROOT/'jborrow-maven/pom.xml').read_text().replace('file://${project.basedir}/../build/repository',REPO.as_uri())
     (maven/'pom.xml').write_text(pom)
     source=maven/'src/main/java/Main.java';source.parent.mkdir(parents=True);source.write_text(GOOD)
-    run(['mvn','-B','-q','compile'],maven)
+    run(['mvn','-U','-B','-q','compile'],maven)
     source.write_text(BAD)
     run(['mvn','-B','-q','clean','compile'],maven,False,'JB004')
     print('PASS: Maven consumer accepts valid code and rejects aliases', flush=True)

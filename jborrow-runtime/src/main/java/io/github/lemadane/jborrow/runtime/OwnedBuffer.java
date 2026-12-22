@@ -28,6 +28,7 @@ public final class OwnedBuffer {
     public ReadBorrow borrow() {
         check();
         if (writer) throw new IllegalStateException("An exclusive borrow is active");
+        if (readers == Integer.MAX_VALUE) throw new IllegalStateException("Too many active readers");
         readers++;
         return new ReadBorrow();
     }

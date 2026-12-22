@@ -8,3 +8,9 @@ tasks.register('run', JavaExec) {
     classpath = sourceSets.main.runtimeClasspath
     mainClass = 'io.github.lemadane.jborrow.examples.OwnershipExample'
 }
+
+dependencies {
+    testImplementation 'org.springframework.boot:spring-boot-starter:4.2.1'
+    testAnnotationProcessor project(':jborrow-compiler')
+}
+tasks.named('compileTestJava') { options.compilerArgs += ['-Xplugin:JBorrow'] }

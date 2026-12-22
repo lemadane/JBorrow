@@ -2,7 +2,7 @@
 
 The build produces binary, sources, and Javadoc JARs with POM license/developer/SCM metadata. The Gradle plugin also produces its marker publication. `publishAllPublicationsToLocalValidationRepository` writes only to this workspace's `build/repository`. No remote publication or release has been performed.
 
-Before a public release, confirm repository ownership, URLs, developer metadata, version, artifact selection, and independent soundness review. This snapshot is experimental. Maven Central namespace registration and its current upload/bundle workflow remain a maintainer setup step; this repository does not pretend that an arbitrary Maven deploy URL completes Central onboarding.
+Before a public release, confirm repository ownership, URLs, developer metadata, version (including the Gradle extension default), artifact selection, and independent soundness review. This snapshot is experimental. Maven Central namespace registration and its current upload/bundle workflow remain a maintainer setup step; this repository does not pretend that an arbitrary Maven deploy URL completes Central onboarding.
 
 Remote Maven-compatible repositories (including GitHub Packages where configured) use environment variables `JBORROW_REPOSITORY_URL`, `JBORROW_REPOSITORY_USER`, and `JBORROW_REPOSITORY_PASSWORD`. Signing uses `JBORROW_SIGNING_KEY` and `JBORROW_SIGNING_PASSWORD`. Release-repository tasks require signing; missing configuration must fail. Credentials never belong in source control. Maven Central's portal may require uploading a signed bundle using its supported publisher; configure and validate this before release.
 

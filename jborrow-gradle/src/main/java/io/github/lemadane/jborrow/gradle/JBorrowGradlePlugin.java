@@ -10,15 +10,16 @@ public final class JBorrowGradlePlugin implements Plugin<Project> {
         var extension = project.getExtensions().create("jborrow", JBorrowExtension.class);
         project.getPluginManager().apply("java");
         project.afterEvaluate(evaluated -> {
+            String prefix = "io.github.lemadane:";
+            project.getDependencies().add("compileOnly", prefix + "jborrow-annotations:" + extension.getVersion());
+            project.getDependencies().add("testCompileOnly", prefix + "jborrow-annotations:" + extension.getVersion());
+            if (extension.isRuntimeChecks())
+                project.getDependencies().add("implementation", prefix + "jborrow-runtime:" + extension.getVersion());
             if (!extension.isEnabled()) return;
             if (!Set.of("STRICT", "WARN", "COMPATIBILITY").contains(extension.getMode()))
                 throw new GradleException("Unknown JBorrow mode: " + extension.getMode());
-            String prefix = "io.github.lemadane:";
-            project.getDependencies().add("compileOnly", prefix + "jborrow-annotations:" + extension.getVersion());
             project.getDependencies().add("annotationProcessor", prefix + "jborrow-compiler:" + extension.getVersion());
             project.getDependencies().add("testAnnotationProcessor", prefix + "jborrow-compiler:" + extension.getVersion());
-            if (extension.isRuntimeChecks())
-                project.getDependencies().add("implementation", prefix + "jborrow-runtime:" + extension.getVersion());
             project.getTasks().withType(JavaCompile.class).configureEach(task -> {
                 String argument = "-Xplugin:JBorrow mode=" + extension.getMode();
                 if (extension.isReport()) {

@@ -74,6 +74,15 @@ class CompilerTest {
     static Stream<String[]> invalidBodies() {
         return Stream.of(
             new String[]{"@Owned Box b=new Box(1); Box alias=b;", "JB004"},
+            new String[]{"Box b=new Box(1); read(b);", "JB007"},
+            new String[]{"@Owned Box b=new Box(1); Box alias=(b=new Box(2));", "JB004"},
+            new String[]{"@Owned Box b=new Box(1); System.out.println(b=new Box(2));", "JB004"},
+            new String[]{"read(new Box(1));", "JB007"},
+            new String[]{"outer: {if(flag)break outer;return;} @Owned Box b=new Box(1);Box alias=b;", "JB004"},
+            new String[]{"Box b=new @Owned Box(1);", "JB010"},
+            new String[]{"java.util.List<@Owned Box> list = java.util.List.of();", "JB010"},
+            new String[]{"switch(flag?1:0){case 0:return;default:break;} @Owned Box b=new Box(1); Box alias=b;", "JB004"},
+            new String[]{"@Owned Box b=new Box(1); JBorrow.scope(scope->{});", "JB010"},
             new String[]{"@Owned Box b=new Box(1); @Owned Box a=b;", "JB008"},
             new String[]{"@Owned Box b=new Box(1); @Owned Box c=JBorrow.move(b); b.value();", "JB001"},
             new String[]{"@Owned Box b=new Box(1); consume(b); @Borrowed Box r=b;", "JB001"},
@@ -117,6 +126,13 @@ class CompilerTest {
     static Stream<String> invalidDeclarations() {
         return Stream.of(
             "static Box leak(@Borrowed Box b) { return b; }",
+            "static int take(@Consumes Box b){return 1;} static void test(){@Owned Box b=new Box(1);b.set(take(b));}",
+            "static void hold(@Borrowed Box b,int n){} static int mutate(@MutableBorrow Box b){b.set(1);return 1;} static void test(){@Owned Box b=new Box(1);hold(b,mutate(b));}",
+            "static native void escape(@Borrowed Box b); static void test(){@Owned Box b=new Box(1);escape(b);}",
+            "static void bad(@Borrowed @Consumes Box b) {}",
+            "static void bad(@Scoped Box b) {}",
+            "static java.util.List<@Owned Box> bad(){return null;}",
+            "static final class Bad {int n; @ReadOnly @Mutating int get(){return n;}}",
             "static void leak(@Borrowed Box b) { stored=b; }",
             "static final class Leaky { static Leaky alias; Leaky(){alias=this;} } static void test(){@Owned Leaky b=new Leaky();}",
             "static final class Nested { Box nested; } static void test(){@Owned Nested b=new Nested();}",
