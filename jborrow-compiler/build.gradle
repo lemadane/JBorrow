@@ -1,0 +1,1 @@
+dependencies { implementation project(':jborrow-annotations'); testImplementation project(':jborrow-core'); testImplementation project(':jborrow-runtime') }

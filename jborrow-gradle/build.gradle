@@ -1,0 +1,11 @@
+apply plugin: 'java-gradle-plugin'
+gradlePlugin {
+    plugins {
+        jborrow {
+            id = 'io.github.lemadane.jborrow'
+            implementationClass = 'io.github.lemadane.jborrow.gradle.JBorrowGradlePlugin'
+            displayName = 'JBorrow ownership verification'
+            description = 'Conservative Java ownership and lexical borrowing diagnostics'
+        }
+    }
+}

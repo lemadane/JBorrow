@@ -1,0 +1,22 @@
+dependencies {
+    implementation project(':jborrow-core')
+    implementation project(':jborrow-runtime')
+    implementation project(':jborrow-compiler')
+    implementation 'org.openjdk.jmh:jmh-core:1.37'
+    annotationProcessor 'org.openjdk.jmh:jmh-generator-annprocess:1.37'
+    annotationProcessor project(':jborrow-compiler')
+}
+tasks.named('compileJava') { options.compilerArgs += ['-Xplugin:JBorrow'] }
+tasks.register('jmh', JavaExec) {
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'org.openjdk.jmh.Main'
+    def arguments = providers.gradleProperty('jmhArgs').getOrElse('-wi 3 -i 5 -w 1s -r 1s -f 2 -prof gc')
+    args arguments.split(' ') as List
+}
+
+sourceSets { unverified }
+configurations {
+    unverifiedImplementation.extendsFrom implementation
+    unverifiedAnnotationProcessor.extendsFrom annotationProcessor
+}
+tasks.named('jmh') { classpath += sourceSets.unverified.runtimeClasspath }

@@ -1,0 +1,10 @@
+dependencies {
+    implementation project(':jborrow-core')
+    implementation project(':jborrow-runtime')
+    annotationProcessor project(':jborrow-compiler')
+}
+tasks.named('compileJava') { options.compilerArgs += ['-Xplugin:JBorrow'] }
+tasks.register('run', JavaExec) {
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'io.github.lemadane.jborrow.examples.OwnershipExample'
+}

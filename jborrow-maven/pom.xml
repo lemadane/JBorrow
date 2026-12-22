@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>io.github.lemadane</groupId><artifactId>jborrow-maven-smoke</artifactId><version>0.1.0-SNAPSHOT</version>
+  <properties><maven.compiler.release>21</maven.compiler.release><project.build.sourceEncoding>UTF-8</project.build.sourceEncoding></properties>
+  <repositories><repository><id>local-validation</id><url>file://${project.basedir}/../build/repository</url></repository></repositories>
+  <dependencies><dependency><groupId>io.github.lemadane</groupId><artifactId>jborrow-core</artifactId><version>0.1.0-SNAPSHOT</version></dependency></dependencies>
+  <build><plugins><plugin>
+    <groupId>org.apache.maven.plugins</groupId><artifactId>maven-compiler-plugin</artifactId><version>3.14.1</version>
+    <configuration>
+      <fork>true</fork>
+      <annotationProcessorPaths><path><groupId>io.github.lemadane</groupId><artifactId>jborrow-compiler</artifactId><version>0.1.0-SNAPSHOT</version></path></annotationProcessorPaths>
+      <compilerArgs><arg>-Xplugin:JBorrow mode=STRICT</arg></compilerArgs>
+    </configuration>
+  </plugin></plugins></build>
+</project>

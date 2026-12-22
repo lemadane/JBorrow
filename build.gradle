@@ -1,0 +1,57 @@
+plugins { id 'base' }
+allprojects {
+    group = 'io.github.lemadane'
+    version = rootProject.version
+    repositories { mavenCentral() }
+}
+subprojects {
+    apply plugin: 'java-library'
+    apply plugin: 'maven-publish'
+    apply plugin: 'signing'
+    java {
+        sourceCompatibility = JavaVersion.VERSION_21
+        targetCompatibility = JavaVersion.VERSION_21
+        withSourcesJar()
+        withJavadocJar()
+    }
+    tasks.withType(JavaCompile).configureEach { options.release = 21; options.encoding = 'UTF-8' }
+    tasks.withType(Javadoc).configureEach { options.addStringOption('Xdoclint:none', '-quiet') }
+    dependencies {
+        testImplementation platform('org.junit:junit-bom:5.13.4')
+        testImplementation 'org.junit.jupiter:junit-jupiter'
+        testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+    }
+    tasks.withType(Test).configureEach { useJUnitPlatform() }
+    publishing {
+        publications {
+            if (project.name != 'jborrow-gradle') {
+                mavenJava(MavenPublication) { from components.java }
+            }
+        }
+        publications.withType(MavenPublication).configureEach {
+            pom {
+                name = project.name
+                description = 'Conservative ownership and lexical borrowing verification for Java 21+'
+                url = 'https://github.com/lemadane/JBorrow'
+                licenses { license { name = 'Apache License, Version 2.0'; url = 'https://www.apache.org/licenses/LICENSE-2.0.txt' } }
+                developers { developer { id = 'lemadane'; name = 'Lemuel' } }
+                scm { connection = 'scm:git:https://github.com/lemadane/JBorrow.git'; url = 'https://github.com/lemadane/JBorrow' }
+            }
+        }
+        repositories {
+            maven { name = 'localValidation'; url = rootProject.layout.buildDirectory.dir('repository') }
+            if (System.getenv('JBORROW_REPOSITORY_URL')) {
+                maven {
+                    name = 'release'
+                    url = System.getenv('JBORROW_REPOSITORY_URL')
+                    credentials { username = System.getenv('JBORROW_REPOSITORY_USER'); password = System.getenv('JBORROW_REPOSITORY_PASSWORD') }
+                }
+            }
+        }
+    }
+    signing {
+        required { gradle.taskGraph.allTasks.any { it.name.contains('ReleaseRepository') } }
+        def key = System.getenv('JBORROW_SIGNING_KEY')
+        if (key) { useInMemoryPgpKeys(key, System.getenv('JBORROW_SIGNING_PASSWORD')); sign publishing.publications }
+    }
+}
